@@ -600,3 +600,35 @@ button.mod-card { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .bah-note .bah-fade, .bah-note .bah-bar, .bah-note .bah-size { transition: none; }
 }
+
+/* Loss Functions note: reuses the .bah-note tokens, adds the red of "wrong / pushed down" and dark surfaces for the HTML parts. */
+.loss-note .viz { --loss-red: #d03b3b; --loss-red-fill: #fbe1e1; }
+.loss-note .viz-slider { margin-bottom: 8px; }
+.loss-note .loss-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin-bottom: 8px; }
+.loss-note .loss-sliders .viz-slider { max-width: 100%; }
+.loss-note .loss-gap { margin-top: 12px; }
+.loss-note .loss-bar { position: relative; display: block; height: 12px; min-width: 70px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 16%, transparent); overflow: hidden; }
+.loss-note .loss-bar span { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; transition: width .25s, left .25s; }
+.loss-note .loss-bar.is-signed::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--muted); }
+.loss-note .viz-table td { vertical-align: middle; }
+.loss-note .loss-tablewrap { overflow-x: auto; scrollbar-width: thin; }
+.loss-note .loss-tablewrap .viz-table { min-width: 560px; }
+.loss-note .loss-tablewrap th, .loss-note .loss-tablewrap td:first-child { white-space: nowrap; }
+.loss-note .loss-split { display: flex; height: 22px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--muted) 16%, transparent); }
+.loss-note .loss-split span { display: block; height: 100%; transition: width .3s; }
+.loss-note .loss-click { cursor: pointer; }
+.loss-note .loss-click:focus-visible { outline: 2px solid var(--bah-c1); outline-offset: 2px; }
+@media (max-width: 580px) {
+  .loss-note .loss-sliders { grid-template-columns: minmax(0, 1fr); }
+  .loss-note .viz-slider { grid-template-columns: auto minmax(80px, 1fr) auto; max-width: 100%; }
+}
+@media (prefers-color-scheme: dark) {
+  .loss-note .viz { --loss-red: #ff8a80; --loss-red-fill: #4a2222; }
+  .loss-note .viz-panel, .loss-note .viz-stat div, .loss-note .viz-tabs, .loss-note .viz-chip { background: var(--paper); color: var(--ink); border-color: var(--vline); }
+  .loss-note .viz-stat b { color: var(--ink); }
+  .loss-note .viz-panel h5 { color: var(--muted); }
+  .loss-note .viz-tab.is-on, .loss-note .viz-chip.is-on, .loss-note .viz-btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loss-note .loss-bar span, .loss-note .loss-split span { transition: none; }
+}

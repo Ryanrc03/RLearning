@@ -92,6 +92,7 @@ import NaiveBayes from "@/content/ml/classifiers/naive-bayes.mdx";
 import LogisticRegression from "@/content/ml/classifiers/logistic-regression.mdx";
 import SoftmaxCrossEntropy from "@/content/ml/classifiers/softmax-cross-entropy.mdx";
 import TrainingOverview from "@/content/ml/training/overview.mdx";
+import LossFunctions from "@/content/ml/training/loss-functions.mdx";
 import GradientDescentOptimizers from "@/content/ml/training/gradient-descent-optimizers.mdx";
 import BiasVariance from "@/content/ml/training/bias-variance.mdx";
 import RegularizationL1L2 from "@/content/ml/training/regularization-l1-l2.mdx";
@@ -253,6 +254,7 @@ export const noteComponents = {
   "ml/classifiers/logistic-regression": LogisticRegression,
   "ml/classifiers/softmax-cross-entropy": SoftmaxCrossEntropy,
   "ml/training/overview": TrainingOverview,
+  "ml/training/loss-functions": LossFunctions,
   "ml/training/gradient-descent-optimizers": GradientDescentOptimizers,
   "ml/training/bias-variance": BiasVariance,
   "ml/training/regularization-l1-l2": RegularizationL1L2,

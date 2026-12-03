@@ -1,0 +1,612 @@
+import { NeuronLossFigure, OutlierShareFigure, MseCurveFigure, DescentFigure, HuberFigure, RegressionCompareFigure } from "@/components/visualization/ml/training/loss/RegressionFigures";
+import { CeVsMseFigure, BceFigure, MultiClassCeFigure, FocalFigure } from "@/components/visualization/ml/training/loss/ProbabilityFigures";
+import { DualEncoderFigure, InfoNceFigure } from "@/components/visualization/ml/training/loss/ContrastiveFigures";
+import { NextTokenLossFigure, ShiftFigure, LossMapFigure } from "@/components/visualization/ml/training/loss/LmFigures";
+
+# Loss Functions: From Regression to LLMs
+
+**Loss function 把「模型这次预测得有多差」压成一个标量，它的梯度告诉每个参数该往哪边改、改多少。这一页从 MSE 一路走到 LLM 的 next-token cross-entropy，每一步只问一件事：上一个 loss 哪里不够用，新的 loss 怎么补上。**
+
+这是 Training 一章的第一页：先弄清 loss 是什么、长什么样，[下一页](/notes/ml/training/gradient-descent-optimizers/)才讲怎么沿着它的梯度把 loss 降下去。九个章节可以分开读：第 1 章是定义，第 2、3 章是回归的三个 loss，第 4 章是全页的核心 Cross-Entropy，第 5 到 7 章是它的三个变体（Focal、InfoNCE、Next-Token CE），最后两章是总图和 PyTorch 速查。
+
+## 第 1 章 · What is a Loss Function?
+
+### 一个标量，和它的梯度
+
+监督学习的每条样本都有模型的 **prediction** $\hat y$ 和数据给的 **ground truth** $y$。Loss function $L(\hat y, y)$ 接收这两样东西，输出一个非负的数：越大表示预测越差，为 0 表示完全吻合。训练就是找一组参数 $\theta$，让全部样本的平均 loss 尽量小：
+
+$$
+\theta^\ast=\arg\min_\theta\ \frac1N\sum_{i=1}^N L\big(f_\theta(x_i),\,y_i\big).
+$$
+
+一次训练迭代有四步，每一步各有分工：
+
+| 步骤 | 做什么 | 谁负责 |
+| --- | --- | --- |
+| Forward | 输入 $x$ 经过模型得到 $\hat y$ | 模型 $f_\theta$ |
+| Loss | 比较 $\hat y$ 和 $y$，得到标量 $L$ | Loss function |
+| Backward | 用 chain rule 算出 $\partial L/\partial\theta$ | [Backprop](/notes/ml/dl-blocks/backprop-chain-rule/) |
+| Parameter update | 按梯度改参数，例如 $\theta\leftarrow\theta-\eta\,\partial L/\partial\theta$ | [Optimizer](/notes/ml/training/gradient-descent-optimizers/) |
+
+**Loss function 和 optimizer 不是一回事。** Loss 定义「什么叫好」：它决定梯度的方向和大小。Optimizer 定义「拿到梯度以后怎么走」：SGD、Momentum、Adam 面对同一个梯度会走出不同的步子。换 loss 改的是目标，换 optimizer 改的是到达目标的路。
+
+### 一个双输入神经元
+
+用最小的例子把四步走一遍。一个没有激活函数的神经元，$\hat y=w_1x_1+w_2x_2$，输入 $x_1=x_2=1$，ground truth $y=1$，loss 取 squared error $(\hat y-y)^2$。
+
+- 初始权重 $w=(0.1,\,0.2)$：$\hat y=0.3$，loss $=(0.3-1)^2=0.49$。
+- 更新若干步后 $w=(0.3,\,0.4)$：$\hat y=0.7$，loss $=(0.7-1)^2=0.09$。
+
+<NeuronLossFigure />
+
+梯度由 chain rule 拆成两段：$\partial L/\partial w_i=\underbrace{2(\hat y-y)}_{\partial L/\partial\hat y}\cdot\underbrace{x_i}_{\partial\hat y/\partial w_i}$。前一段只和 loss 的形状有关，后一段只和模型结构有关。这一页后面比较各种 loss 的「梯度」时，说的都是前一段：loss 对模型输出的梯度。它传到每个参数之前还要乘上模型内部的一长串局部导数。
+
+## 第 2 章 · Mean Squared Error（MSE）
+
+### 为什么不能直接用 prediction − ground truth
+
+最直接的想法是把误差 $\hat y-y$ 加起来当 loss。问题是误差有正负，会互相抵消。真实值都是 10，两条样本分别预测成 8 和 12：
+
+$$
+(8-10)+(12-10)=-2+2=0.
+$$
+
+总误差是 0，看上去模型完美，实际上两条都差了 2。更糟的是，带符号的误差没有下界：模型只要把所有预测都往负无穷推，「loss」就能无限小。Loss 必须对正负误差都给出正的惩罚。
+
+### 公式与梯度
+
+把每条误差平方之后再平均：
+
+$$
+\mathrm{MSE}=\frac1N\sum_{i=1}^N(\hat y_i-y_i)^2,
+\qquad
+\frac{\partial\,\mathrm{MSE}}{\partial\hat y_i}=\frac2N(\hat y_i-y_i).
+$$
+
+上面的例子里 $\mathrm{MSE}=\big((-2)^2+2^2\big)/2=4$，不再抵消。平方做了两件事：
+
+- **消掉符号。** $(-2)^2=2^2$，高估和低估受到同样的惩罚；符号留在了梯度里，告诉模型往哪边改。
+- **对大误差罚得更重。** 误差从 1 变成 2，loss 从 1 变成 4；误差变成 10，loss 变成 100。梯度 $2(\hat y-y)$ 也和误差成正比：错得越远，拉回来的力越大；越接近目标，步子自动变小。
+
+<MseCurveFigure />
+
+### 局限：对 outlier 太敏感
+
+「大误差罚得更重」在数据干净时是优点，数据里有异常值时就成了缺点。用观看时长预测举例：三条普通样本，用户都看了 10 分钟；第四条用户挂机看了 100 分钟，模型按常理预测 10 分钟。
+
+| Ground truth | Prediction | Squared error |
+| ---: | ---: | ---: |
+| 10 | 11 | 1 |
+| 10 | 12 | 4 |
+| 10 | 13 | 9 |
+| 100 | 10 | 8100 |
+
+四条的 squared error 加起来是 8114，其中第四条占 $8100/8114\approx99.8\%$。这个 batch 的梯度几乎完全由一条样本决定：模型会为了把它的误差从 90 降到 80，把另外三条本来预测得不错的样本一起拉偏。如果这条样本是噪声（挂机、埋点错误），训练目标就被噪声主导了。
+
+<OutlierShareFigure />
+
+## 第 3 章 · MAE 与 Huber Loss
+
+### MAE：让 loss 只随误差线性增长
+
+既然问题出在平方，就把平方换成绝对值：
+
+$$
+\mathrm{MAE}=\frac1N\sum_{i=1}^N\lvert\hat y_i-y_i\rvert,
+\qquad
+\frac{\partial\lvert\hat y-y\rvert}{\partial\hat y}=
+\begin{cases}
++1, & \hat y>y\\
+-1, & \hat y<y
+\end{cases}
+$$
+
+同样的四条样本，absolute error 是 1、2、3、90，异常样本占 $90/96\approx93.8\%$。占比还是高，但关键的变化在梯度：**在误差不为零的地方，loss 对预测值的梯度只有 +1 或 −1 两种取值**，异常样本拉模型的力气和一条普通样本一样大。从统计上看，MSE 的最优常数预测是均值，MAE 的是中位数，中位数本来就不怕极端值。
+
+三点要说清楚：
+
+- **Loss 随误差线性增长。** 误差翻倍，loss 也只翻倍。
+- **「梯度恒定」只对预测值成立。** $\partial L/\partial\hat y=\pm1$ 传到参数时还要乘 $\partial\hat y/\partial\theta$（chain rule），所以对模型参数的梯度并不恒定。不变的只是 loss 这一段的贡献与误差大小无关。
+- **零点不可导。** $\lvert e\rvert$ 在 $e=0$ 处有个尖角，左导数 −1、右导数 +1。实践中用 **subgradient**：$[-1,1]$ 之间任取一个数都合法，框架通常取 0。
+
+代价也出在这个恒定的梯度上：离目标只差 0.01 时，梯度的大小仍然是 1。在固定学习率的普通梯度下降里，模型到了最优点附近不会减速，会在两侧来回跳。
+
+### Interactive：MSE 与 MAE 的梯度下降轨迹
+
+把模型简化到只剩一个可学的数：直接对预测值 $\hat y$ 做梯度下降，target 是 10，起点是 10.35。
+
+<DescentFigure />
+
+默认的 $\eta=0.1$ 下，MSE 每步把误差乘 0.8：0.35、0.28、0.224……20 步后只剩 0.004，而且永远单调地靠近。MAE 每步固定挪 0.1：10.35、10.25、10.15、10.05，下一步跨过目标到 9.95，再下一步回到 10.05，此后一直在 ±0.05 之间跳。真实训练里 Adam 的自适应步长和 learning rate decay 会缓解这种震荡，但它提醒我们：MAE 把「接近目标时该慢下来」这件事完全交给了 optimizer。
+
+### Huber Loss：两头都要
+
+MSE 在目标附近表现好（梯度随误差缩小），在大误差处表现差（被 outlier 主导）；MAE 正好相反。Huber（1964）把两者按误差大小拼起来，用阈值 $\delta$ 分段：
+
+$$
+L_\delta(e)=
+\begin{cases}
+\tfrac12e^2, & \lvert e\rvert\le\delta\\[2pt]
+\delta\big(\lvert e\rvert-\tfrac12\delta\big), & \lvert e\rvert>\delta
+\end{cases}
+\qquad
+\frac{\partial L_\delta}{\partial\hat y}=
+\begin{cases}
+e, & \lvert e\rvert\le\delta\\[2pt]
+\delta\cdot\operatorname{sign}(e), & \lvert e\rvert>\delta
+\end{cases}
+$$
+
+其中 $e=\hat y-y$。
+
+- **小误差用 quadratic。** 梯度等于 $e$，接近目标时自动减速。
+- **大误差用 linear。** 梯度被截在 $\pm\delta$，一条样本的影响有上限。
+- **交接处一阶导数连续。** 在 $\lvert e\rvert=\delta$ 处两段的值都是 $\tfrac12\delta^2$，斜率都是 $\delta$。线性段里减掉的 $\tfrac12\delta^2$ 就是为了让两段接上。换个说法：Huber 的梯度就是把误差截断到 $[-\delta,\delta]$。
+
+数值例子（$\delta=1$）：$e=0.5$ 落在平方区，loss $=0.125$，梯度 $0.5$；$e=3$ 落在线性区，loss $=1\times(3-0.5)=2.5$，梯度 $1$；同一个 $e=3$ 用 $\tfrac12e^2$ 算是 4.5。
+
+<HuberFigure />
+
+$\delta$ 是一个需要调的超参数，它的单位和 $y$ 相同：预测分钟数和预测毫秒数时合适的 $\delta$ 差几个数量级。它表达的是「误差超过多少，我就不再相信这条样本」。
+
+<RegressionCompareFigure />
+
+## 第 4 章 · Cross-Entropy Loss
+
+回归的 loss 衡量「数值差多少」。分类模型输出的是概率，问题变成「给正确答案的概率够不够高」，通常用 Cross-Entropy（CE）。这一章先回答为什么不沿用 MSE，再推出公式。
+
+### Why not MSE for classification?
+
+设真实标签是 1，模型给正确类别的概率是 $p$。MSE 是 $(p-1)^2$，CE 是 $-\ln p$：
+
+| 正确类别概率 $p$ | MSE | CE |
+| ---: | ---: | ---: |
+| 0.99 | 0.0001 | 0.010 |
+| 0.90 | 0.01 | 0.105 |
+| 0.50 | 0.25 | 0.693 |
+| 0.10 | 0.81 | 2.303 |
+| 0.01 | 0.9801 | 4.605 |
+| 0.001 | 0.998001 | 6.908 |
+
+MSE 有上限 1：$p$ 从 0.1 掉到 0.001，模型从「错」变成「极其自信地错」，MSE 只从 0.81 涨到 0.998。CE 没有上限，同一段里从 2.3 涨到 6.9。
+
+不过，**不能因为 CE 的数值更大就说它训练效果更好**。把任何 loss 乘以 10 数值都会变大，那只相当于改了 learning rate。真正要比的是梯度：模型猜错时，loss 还能不能给出足够的纠错信号。
+
+### Gradient analysis
+
+二分类模型最后一层通常是 sigmoid：$p=\sigma(z)$，$z$ 是 logit，$\sigma'(z)=p(1-p)$。分别对 logit 求导：
+
+$$
+\text{Sigmoid + MSE:}\quad
+\frac{\partial}{\partial z}(p-y)^2=2(p-y)\,p(1-p),
+\qquad
+\text{Sigmoid + BCE:}\quad
+\frac{\partial}{\partial z}\big[-y\ln p-(1-y)\ln(1-p)\big]=p-y.
+$$
+
+当 $y=1$、$p=0.001$：
+
+$$
+\text{MSE: }2(0.001-1)\times0.001\times0.999\approx-0.001996,
+\qquad
+\text{BCE: }0.001-1=-0.999.
+$$
+
+差了约 500 倍。原因是 **sigmoid saturation**：$\lvert z\rvert$ 很大时 sigmoid 曲线几乎是平的，$p(1-p)\to0$。MSE 的梯度里留着这个因子，于是模型越是自信地错（$p$ 越接近 0），梯度反而越小，最需要纠正的时候学得最慢。BCE 的 $-\ln p$ 求导后出现 $1/p$，正好把 sigmoid 导数里的 $p$ 约掉，剩下干净的 $p-y$：错多少，梯度就有多大。
+
+<CeVsMseFigure />
+
+补充一点：MSE 并非不能用于概率预测。对概率算 MSE 就是 **Brier Score**，它是一个合格的 proper scoring rule，常用来评估校准。它的问题主要在于和 sigmoid / softmax 搭配训练时梯度会饱和，而不是这个指标本身没有意义。
+
+### Binary Cross-Entropy
+
+BCE 可以从两种情况直接写出来。模型输出 $p=P(y=1)$：
+
+- $y=1$ 时，正确类别的概率是 $p$，loss 取 $-\ln p$。
+- $y=0$ 时，正确类别的概率是 $1-p$，loss 取 $-\ln(1-p)$。
+
+用 $y$ 当开关把两行合成一行：
+
+$$
+\mathrm{BCE}(p,y)=-\big[y\ln p+(1-y)\ln(1-p)\big].
+$$
+
+$y=1$ 时第二项消失，$y=0$ 时第一项消失。例如 $y=1$、$p=0.7$：loss $=-\ln0.7\approx0.357$；$y=0$、$p=0.7$：loss $=-\ln0.3\approx1.204$。
+
+<BceFigure />
+
+### Multi-Class Cross-Entropy
+
+三分类：猫、狗、猪。真实类别是狗，写成 one-hot 向量 $y=[0,1,0]$；模型输出 $\hat p=[0.1,\,0.7,\,0.2]$。多分类 CE 的定义是
+
+$$
+\mathrm{CE}(y,\hat p)=-\sum_{k=1}^K y_k\ln\hat p_k=-\ln\hat p_{\text{true}}.
+$$
+
+One-hot 让求和里只有正确类别那一项留下来：$-\ln0.7\approx0.3567$。
+
+概率 $\hat p$ 来自 softmax：模型先输出 $K$ 个 logit $z_k$，再归一化 $\hat p_k=e^{z_k}/\sum_j e^{z_j}$（细节见 [Softmax 与 Cross-Entropy](/notes/ml/classifiers/softmax-cross-entropy/)）。这里有一个常见的误解：既然 loss 只取了正确类别的概率，是不是只有正确类别在学？不是。Softmax 的分母里有所有类别的 logit，$\hat p_{\text{true}}$ 依赖每一个 $z_k$，所以每个类别都拿到梯度：
+
+$$
+\frac{\partial\,\mathrm{CE}}{\partial z_k}=\hat p_k-y_k.
+$$
+
+上面的例子里梯度是 $[0.1,\,-0.3,\,0.2]$：狗的 logit 要调大，猫和猪的 logit 各按自己现在的概率被往下压。形式和二分类的 $p-y$ 完全一样。
+
+<MultiClassCeFigure />
+
+### Why negative log?
+
+为什么偏偏是 $-\ln$，而不是 $1-p$ 或别的递减函数？有两个互相印证的推导。
+
+**从 Maximum Likelihood Estimation 出发。** 把模型看成条件概率分布 $p_\theta(y\mid x)$。训练集是已经观察到的事实，我们要找让这份数据出现概率最大的参数。样本独立时，likelihood 是连乘：
+
+$$
+\mathcal L(\theta)=\prod_{i=1}^N p_\theta(y_i\mid x_i)
+\ \xrightarrow{\ \log\ }\
+\log\mathcal L(\theta)=\sum_{i=1}^N\ln p_\theta(y_i\mid x_i)
+\ \xrightarrow{\ \times(-1/N)\ }\
+\mathrm{NLL}=-\frac1N\sum_{i=1}^N\ln p_\theta(y_i\mid x_i).
+$$
+
+取 log 把连乘变成求和（数值稳定，而且 log 单调，不改变最优解）；加负号把最大化变成最小化。最后得到的 negative log-likelihood 逐项就是 $-\ln(\text{正确类别概率})$。**最小化 Cross-Entropy 就是在做最大似然估计。** [DPO 笔记](/notes/ml/post-training/dpo/)的 Bradley–Terry 一章用同一套「likelihood → log → NLL」把成对偏好变成了 loss。
+
+**从信息论出发。** 对真实分布 $P$ 和模型分布 $Q$：
+
+$$
+H(P,Q)=-\sum_x P(x)\ln Q(x)
+=\underbrace{-\sum_x P(x)\ln P(x)}_{H(P)}
++\underbrace{\sum_x P(x)\ln\frac{P(x)}{Q(x)}}_{D_{\mathrm{KL}}(P\,\|\,Q)}.
+$$
+
+Cross-Entropy = Entropy + KL Divergence。$H(P)$ 只和数据有关，与模型参数无关，所以最小化 CE 等价于最小化 $D_{\mathrm{KL}}(P\|Q)$，也就是让模型分布尽量贴近数据分布。标签是 one-hot 时 $H(P)=0$，CE 和 KL 数值上完全相等。KL 本身的性质（非负、不对称）在 [KL 散度](/notes/ml/post-training/kl-divergence/)一页展开。
+
+## 第 5 章 · Focal Loss
+
+### Motivation：简单样本靠数量取胜
+
+Cross-Entropy 对每条样本一视同仁。类别极不平衡时（目标检测里背景框远多于物体框，广告里不点击远多于点击），绝大多数样本是模型早就会的 **easy sample**。它们单条的 loss 很小，但数量太多，加起来仍然占了总 loss 的大头，这叫 easy sample dominance。
+
+一个广告点击预测的教学例子：
+
+- 1000 条 easy sample，模型给正确类别的概率 $p_t=0.99$，单条 CE $=-\ln0.99\approx0.01005$，合计 $\approx10.05$。
+- 10 条 hard sample，$p_t=0.5$，单条 CE $=-\ln0.5\approx0.693$，合计 $\approx6.93$。
+
+单条 loss 差了近 70 倍，但 easy sample 的总和仍占 $10.05/16.98\approx59.2\%$。模型大半的力气花在已经会了的样本上。
+
+### Formula
+
+Lin 等人（2017）在 CE 前面乘一个随 $p_t$ 变化的调制因子：
+
+$$
+\mathrm{FL}(p_t)=-(1-p_t)^{\gamma}\ln p_t,
+\qquad
+\mathrm{FL}(p_t)=-\alpha_t\,(1-p_t)^{\gamma}\ln p_t\ \ (\text{带类别权重的完整版}).
+$$
+
+- $p_t$：模型给**正确类别**的概率。二分类里 $y=1$ 时 $p_t=p$，$y=0$ 时 $p_t=1-p$。
+- $\gamma\ge0$（focusing parameter）：控制对简单样本的压制程度。$p_t$ 越接近 1，$(1-p_t)^\gamma$ 越接近 0。
+- $\alpha_t$：类别权重，正类用 $\alpha$、负类用 $1-\alpha$，处理的是类别数量不平衡。它和 $\gamma$ 管的是两件事：$\alpha$ 按类别加权，$\gamma$ 按难易加权。
+- $\gamma=0$ 且不用 $\alpha$ 加权时，Focal Loss 退化为 Cross-Entropy。
+
+论文在 RetinaNet 上的最佳设置是 $\gamma=2$、$\alpha=0.25$。$\gamma=2$ 时，$p_t=0.9$ 的样本 loss 被缩小 100 倍，$p_t=0.5$ 的样本只缩小 4 倍。
+
+### Interactive Visualization
+
+<FocalFigure />
+
+默认 $\gamma=2$ 时，上面的例子变成：easy 单条 $=0.01^2\times0.01005\approx1.0\times10^{-6}$，1000 条合计 $\approx0.001$；hard 单条 $=0.5^2\times0.693\approx0.173$，10 条合计 $\approx1.733$。占比从 CE 的 easy 59.2% / hard 40.8% 变成 easy 0.058% / hard 99.942%。
+
+这里展示的是 **loss contribution**，不是 gradient contribution，两者不能直接画等号：Focal Loss 对 logit 的梯度要对调制因子和 $\ln p_t$ 一起求导，比例和 loss 的比例不同。方向是一致的（简单样本的梯度同样被大幅压低），具体数值不能照搬。
+
+### Applications and limitations
+
+Focal Loss 适合「简单样本多到淹没困难样本」的任务：one-stage 目标检测（它的出处）、长尾分类；CTR / CVR 预估这类正负比例悬殊的任务也有人尝试。
+
+它不是 CE 的无条件升级版：
+
+- **会放大噪声。** 「模型一直学不会」的样本可能是真正的难例，也可能是标错的样本。Focal Loss 分不清这两者，会把梯度集中到错误标注和噪声样本上。
+- **会影响校准。** CE 的最优解是真实的条件概率；Focal Loss 的最优解不是，输出的概率不能直接当真实频率用。CTR 预估里预测值要参与出价和排序公式，这一点尤其要小心，通常需要事后校准。
+- **多两个超参数。** $\gamma$ 和 $\alpha$ 互相影响，需要一起调。
+
+类别均衡、标签干净的任务上，CE 通常已经足够。
+
+## 第 6 章 · InfoNCE 与 Contrastive Learning
+
+### Motivation：从「选类别」到「选候选」
+
+到目前为止的分类都有一个**固定的类别表**：猫、狗、猪，或者点击 / 不点击。Search、Recommendation 和 embedding model 面对的问题不一样：候选是几百万个 item 或文档，而且每天都在变，没法给每个候选分配一个输出神经元。
+
+Contrastive learning 换了一个问法。它不问「这个样本属于哪一类」，而问：
+
+**Which candidate is most relevant to the current sample?**
+
+模型学的是样本之间的相对匹配关系：把匹配的一对拉近，把不匹配的推远。
+
+### Dual encoder architecture
+
+以 CLIP 为例。图片和文字各过一个 encoder，得到同一个空间里的两组 embedding（L2 归一化之后），两两算内积，得到 similarity matrix：
+
+| | Cat Text | Dog Text | Car Text |
+| --- | ---: | ---: | ---: |
+| Cat Image | **0.7** | 0.3 | 0.1 |
+| Dog Image | 0.4 | **0.8** | 0.1 |
+| Car Image | 0.1 | 0.2 | **0.9** |
+
+对角线上是本来就配对的图文，是 **positive pair**；同一行、同一列的其他位置在这个 batch 里被当作 **negative pair**。
+
+<DualEncoderFigure />
+
+**Similarity score 不是概率。** Cosine similarity 的取值范围是 $[-1,1]$，一行加起来不等于 1（Dog Image 那行是 $0.4+0.8+0.1=1.3$），也可以是负数。它只是一个「越大越像」的分数，地位相当于分类模型里的 logit。
+
+### Derivation：从多分类 CE 到 InfoNCE
+
+把 similarity matrix 的一行看成一道 $N$ 选 1 的分类题：anchor 是这张图，$N$ 个候选是 batch 里的 $N$ 段文字，正确答案是和它配对的那一段。接下来和第 4 章一模一样：
+
+Similarity scores → Temperature scaling → Softmax → Negative log probability of the positive.
+
+$$
+\mathcal L_{\text{InfoNCE}}
+=-\ln\frac{\exp\big(s(q,k^{+})/\tau\big)}{\exp\big(s(q,k^{+})/\tau\big)+\sum_{j=1}^{N-1}\exp\big(s(q,k_j^{-})/\tau\big)}.
+$$
+
+$q$ 是 anchor，$k^+$ 是 positive，$k_j^-$ 是 negative，$\tau$ 是 temperature。注意**分母里既有 positive 也有所有 negative**：它就是 softmax 的归一化项。所以 InfoNCE 本质上是一种**以候选样本为类别的 Cross-Entropy**，「类别表」不再固定，而是每个 batch 临时由候选组成。这个名字来自 van den Oord 等人（2018）的 Contrastive Predictive Coding。
+
+用 Dog Image 那一行算一遍，取 $\tau=0.1$：logit 是 $[4,\,8,\,1]$，softmax 后 Dog Text 的概率是 $e^8/(e^4+e^8+e^1)\approx0.981$，loss $=-\ln0.981\approx0.019$。如果不做 temperature scaling（$\tau=1$），概率只有 $e^{0.8}/(e^{0.4}+e^{0.8}+e^{0.1})\approx0.46$，loss $\approx0.77$：similarity 被限制在 $[-1,1]$，不放大的话 softmax 根本拉不开差距。
+
+### Temperature
+
+<InfoNceFigure />
+
+Loss 对每个 similarity 的梯度仍然是 $p-y$ 的形式，只是多了一个 $1/\tau$：$\partial\mathcal L/\partial s_j=(p_j-y_j)/\tau$。从图里可以读出四件事：
+
+- **$\tau$ 越小，分布通常越尖锐。** 相同的 similarity 差距被放大，概率集中到最高的那个候选上。
+- **$\tau$ 越大，分布越平滑。** 所有候选的概率趋于接近，loss 对「谁更像」不敏感。
+- **Hard negative 拿到更大的纠错梯度。** Negative 的梯度正比于它的概率 $p_j$：和 anchor 越像的 negative，被推开的力越大；本来就不像的 negative 几乎不贡献梯度。
+- **$\tau$ 过低，对 false negative 更敏感。** Batch 里的「negative」只是没有配对，不一定真的不相关。两张不同的狗的照片配两段都在描述狗的文字，互相就是 false negative。$\tau$ 很小时，模型会用很大的梯度把这些其实相关的样本推开。
+
+CLIP 把 $\tau$ 当作可学习参数，初始化为 0.07，并限制 logit 的放大倍数不超过 100。
+
+### PyTorch implementation
+
+最简单的标准实现：正确答案在对角线上，所以 label 就是 `0, 1, …, batch_size − 1`，直接复用 `F.cross_entropy`。
+
+```python
+import torch
+import torch.nn.functional as F
+
+
+def info_nce_loss(
+    image_emb,
+    text_emb,
+    temperature=0.07
+):
+    # (batch_size, embedding_dim)
+    image_emb = F.normalize(image_emb, dim=-1)
+    text_emb = F.normalize(text_emb, dim=-1)
+
+    # (batch_size, batch_size)
+    logits = image_emb @ text_emb.T
+    logits = logits / temperature
+
+    batch_size = image_emb.shape[0]
+
+    labels = torch.arange(
+        batch_size,
+        device=logits.device
+    )
+
+    loss = F.cross_entropy(logits, labels)
+
+    return loss
+```
+
+上面只按行算了 image → text 一个方向。CLIP 用 **symmetric contrastive loss**：把矩阵转置再算一次 text → image，两者取平均。
+
+```python
+loss_i2t = F.cross_entropy(logits, labels)
+loss_t2i = F.cross_entropy(logits.T, labels)
+
+loss = (loss_i2t + loss_t2i) / 2
+```
+
+上面那张图切到「按行」「按列」两个标签，看到的就是这两行代码各自在算什么。完整的 CLIP 训练过程见 [CLIP 对比学习](/notes/ml/multimodal/clip-contrastive-learning/)。
+
+### Search and recommendation applications
+
+同一个 loss 换一下 anchor 和候选，就是工业界的 **two-tower retrieval**：
+
+| Task | Anchor | Positive | Negative |
+| --- | --- | --- | --- |
+| Recommendation | User | Clicked item | Negative item |
+| Search | Query | Relevant document | Irrelevant document |
+| CLIP | Image | Matching text | Non-matching text |
+| Text embedding | Sentence | Similar sentence | Unrelated sentence |
+
+训练过程就是在塑造 embedding space：每一步把 anchor 和 positive 的向量拉近一点，把 anchor 和各个 negative 的向量推远一点，推的力度由上面的梯度决定。训练完成后，item / document 塔离线算出全部候选的向量并建成 ANN（approximate nearest neighbor）索引；线上只需跑一次 user / query 塔，在索引里查最近的 Top-K，就完成了召回。
+
+站内的相关笔记：
+
+- [双塔召回（一）：模型结构与训练目标](/notes/ml/recsys/two-tower-architecture/)：两个塔的结构，以及 pointwise、pairwise、listwise 三种训练目标（InfoNCE 属于 listwise）。
+- [双塔召回（二）：正负样本选择与采样偏差](/notes/ml/recsys/two-tower-negative-sampling/)：in-batch negative sampling、hard negative 从哪来，以及为什么 in-batch 采样会过度打压热门 item、怎样用 LogQ correction 修正。
+- [向量召回：从矩阵补全到最近邻搜索](/notes/ml/recsys/embedding-retrieval/)和[双塔召回（三）：线上服务](/notes/ml/recsys/two-tower-serving-updates/)：训练好的向量怎样建索引、怎样更新。
+
+## 第 7 章 · Next-Token Cross-Entropy
+
+### Motivation：语言建模仍然是分类
+
+LLM 生成文本的方式是一次预测一个 token。给定前缀「今天天气真」，模型输出一个覆盖整个 vocabulary 的概率分布，「好」的概率高，「桌子」的概率低。这就是一道多分类题，和猫狗猪的例子唯一的区别是：**类别空间变成了整个 vocabulary**，$K$ 从 3 变成几万到十几万。
+
+$$
+\mathcal L=-\frac1T\sum_{t=1}^{T}\ln p_\theta(x_t\mid x_{<t}).
+$$
+
+一句话里的每个位置都是一道这样的分类题，一条长度为 $T$ 的序列一次就提供约 $T$ 个训练信号。
+
+### Token-level loss
+
+Prompt 是「今天天气真」，completion 是「好，适合出门」。按简化的分词（真实 tokenizer 的切法会不同），四个 completion token 各自的 CE 是：
+
+| Target token | CE loss | 模型给它的概率 $e^{-\text{loss}}$ |
+| --- | ---: | ---: |
+| 好 | 0.21 | 0.81 |
+| ， | 0.05 | 0.95 |
+| 适合 | 1.30 | 0.27 |
+| 出门 | 0.42 | 0.66 |
+
+Mean loss $=(0.21+0.05+1.30+0.42)/4=0.495$。「，」几乎没有悬念所以 loss 很低；「适合」之前模型更期待别的词，loss 最高。
+
+<NextTokenLossFigure />
+
+Causal Transformer 靠 attention 里的因果 mask 做到「位置 $t$ 只看得到 $\le t$ 的 token」，所以一次 forward 就能并行算出所有位置的预测，不用把序列拆成 $T$ 条样本分别跑（结构见 [Attention (IV)：完整 Transformer](/notes/ml/llms/transformer-architecture/)）。
+
+### Logits and labels shifting
+
+模型输入 `input_ids`，在每个位置都输出一组 logits。位置 $t$ 的 logits 预测的是位置 $t+1$ 的 token，所以 logits 和 labels 是错开一位的：
+
+<ShiftFigure />
+
+因此在算 loss 之前要各切掉一位：
+
+```python
+shift_logits = logits[:, :-1, :]
+shift_labels = input_ids[:, 1:]
+```
+
+完整的计算，标上 tensor shape：
+
+```python
+import torch.nn.functional as F
+
+# input_ids: (batch_size, seq_len)
+logits = model(input_ids)                # (batch_size, seq_len, vocab_size)
+
+shift_logits = logits[:, :-1, :]         # (batch_size, seq_len - 1, vocab_size)
+shift_labels = input_ids[:, 1:]          # (batch_size, seq_len - 1)
+
+loss = F.cross_entropy(
+    shift_logits.reshape(-1, vocab_size),  # (batch_size * (seq_len - 1), vocab_size)
+    shift_labels.reshape(-1),              # (batch_size * (seq_len - 1),)
+)
+```
+
+`F.cross_entropy` 要求输入是 `(N, C)` 的 logits 和 `(N,)` 的类别下标，所以把 batch 和序列两个维度摊平成一个。它内部自己做 log-softmax，传进去的必须是原始 logits。
+
+### SFT loss mask
+
+Pre-training 和 SFT 用的是同一个 loss，区别只在**哪些位置算进去**：
+
+- **Pre-training** 通常对所有有效的 target token 计算 loss：模型要学会续写任何文本。
+- **SFT** 的一条样本是「prompt + assistant completion」。我们希望模型学会回答，而不是学会复述用户的提问，所以可以只在 completion 的 token 上计算 loss。
+- 做法是把不想算的位置的 label 改成 **−100**。这是 PyTorch `cross_entropy` 的 `ignore_index` 默认值：这些位置不产生 loss，也不计入求平均的分母。Prompt token 和 padding token 都这样处理。
+- **Prompt 没有直接算 loss，不等于它不影响梯度。** Completion 的每个位置都通过 attention 读取 prompt，梯度会沿着这条路流回处理 prompt 的参数和表示。Mask 掉的只是「预测 prompt 自己」这部分目标。
+
+```python
+labels = input_ids.clone()               # (batch_size, seq_len)
+
+labels[:, :prompt_len] = -100            # prompt tokens: no loss
+labels[attention_mask == 0] = -100       # padding tokens: no loss
+
+shift_logits = logits[:, :-1, :]         # (batch_size, seq_len - 1, vocab_size)
+shift_labels = labels[:, 1:]             # (batch_size, seq_len - 1)
+
+loss = F.cross_entropy(
+    shift_logits.reshape(-1, vocab_size),
+    shift_labels.reshape(-1),
+    ignore_index=-100,                   # mean over the kept targets only
+)
+```
+
+这里为了简单假设 batch 里每条样本的 `prompt_len` 相同；实际中每条样本长度不同，会用一个逐 token 的 mask。在上面的图里切换两种模式：SFT 的平均是 4 个 token 上的 0.495，pre-training 是 6 个 token 上的平均。更完整的例子见 [SFT：只在回答上算 loss](/notes/ml/post-training/sft/)。
+
+### How gradients are aggregated
+
+一个 batch 里有成千上万个 target token，它们的梯度怎么变成一次参数更新？
+
+- **每个有效的 target token 都有自己的 gradient contribution**：它的 CE 对 logits 的梯度是 $\hat p-y$（整个 vocabulary 上的一个向量），再反传到所有参与计算的参数。
+- **所有 token 共享同一套 Transformer 参数。** 不同位置的梯度落在同一组参数上，直接相加。
+- **先聚合，再 backward。** 通常把所有有效 token 的 loss 求平均得到一个标量，对这个标量调用一次 `loss.backward()`。因为求导是线性的，这等价于把每个 token 的梯度求平均。
+- **不需要每个 token 单独更新一次参数。** 一个 batch 只做一次 optimizer step。
+
+这套机制在后续的训练方法里原样保留：[LoRA](/notes/ml/post-training/lora/) 只是把可训练的参数换成低秩增量，loss 不变；[DPO](/notes/ml/post-training/dpo/) 里 chosen 和 rejected 回答的 log 概率，就是逐 token 的 $\ln p_\theta(x_t\mid x_{<t})$ 求和。预训练目标的另一种选择（BERT 的 Masked LM）见[预训练目标：自回归与 Masked LM](/notes/ml/llms/pretraining-objectives/)。
+
+## 第 8 章 · Summary and Unified Understanding
+
+<LossMapFigure />
+
+一句话各自概括：
+
+- **MSE、MAE、Huber**：如何衡量数值误差，区别在于怎样对待大误差。
+- **Cross-Entropy**：如何提高正确类别的预测概率。
+- **Focal Loss**：如何降低简单样本的相对贡献。
+- **InfoNCE**：如何学习样本之间的相对匹配关系。
+- **Next-Token CE**：如何学习语言的条件概率分布。
+
+| Loss | 公式（单样本） | 设计动机 | 梯度特点（对模型输出） | 局限 | 典型应用 |
+| --- | --- | --- | --- | --- | --- |
+| MSE | $(\hat y-y)^2$ | 消掉误差符号，重罚大误差 | $2(\hat y-y)$，随误差线性增长 | 对 outlier 敏感 | 干净数据上的回归 |
+| MAE | $\lvert\hat y-y\rvert$ | 降低 outlier 的影响 | $\pm1$，大小恒定；零点用 subgradient | 最优点附近不减速，可能震荡 | 有异常值的回归、预测中位数 |
+| Huber | 小误差 $\tfrac12e^2$，大误差 $\delta(\lvert e\rvert-\tfrac12\delta)$ | 小误差像 MSE，大误差像 MAE | 把 $e$ 截断到 $[-\delta,\delta]$，处处连续 | 多一个与量纲相关的 $\delta$ | 稳健回归、目标检测的框回归、RL 的 value loss |
+| Binary CE | $-[y\ln p+(1-y)\ln(1-p)]$ | 最大似然；猜错时梯度不饱和 | 对 logit：$p-y$ | 对错误标签很敏感；易被 easy sample 主导 | 二分类、CTR、多标签 |
+| Multi-class CE | $-\ln\hat p_{\text{true}}$ | 同上，推广到 $K$ 类 | 对 logit：$\hat p-y$，所有类别都有梯度 | 同上；类别数巨大时 softmax 很贵 | 图像 / 文本分类 |
+| Focal Loss | $-\alpha_t(1-p_t)^\gamma\ln p_t$ | 压低 easy sample 的贡献 | 在 CE 的梯度上再乘一个随 $p_t$ 变化的权重 | 放大噪声标签，影响校准，多两个超参数 | 目标检测、长尾分类 |
+| InfoNCE | $-\ln\dfrac{e^{s^+/\tau}}{\sum_j e^{s_j/\tau}}$ | 没有固定类别表，学相对匹配 | 对 similarity：$(p-y)/\tau$，hard negative 最大 | False negative；依赖 batch size 和 $\tau$ | CLIP、双塔召回、text embedding |
+| Next-Token CE | $-\frac1T\sum_t\ln p_\theta(x_t\mid x_{<t})$ | 把语言建模拆成逐位置的分类 | 每个位置在 vocabulary 上是 $\hat p-y$，按有效 token 平均 | 只奖励逐 token 模仿，不直接优化整段质量 | LLM pre-training、SFT |
+
+后五行其实是同一个式子 $-\ln p(\text{正确答案})$。变的只有两样：「候选」是谁（两类、$K$ 类、batch 里的样本、整个 vocabulary），以及每条样本的权重怎么定（均等、按难易、按有效 token）。
+
+## 第 9 章 · PyTorch Cheat Sheet
+
+| Loss | PyTorch API | 输入 |
+| --- | --- | --- |
+| MSE | `nn.MSELoss` | 预测值、目标值 |
+| MAE | `nn.L1Loss` | 预测值、目标值 |
+| Huber | `nn.HuberLoss(delta=1.0)` | 预测值、目标值 |
+| BCE | `nn.BCELoss` | **概率**（已过 sigmoid）、0/1 标签 |
+| BCE with Logits | `nn.BCEWithLogitsLoss` | **原始 logits**、0/1 标签 |
+| Cross-Entropy | `nn.CrossEntropyLoss` | **原始 logits** `(N, C)`、类别下标 `(N,)` |
+| Focal | Custom implementation | 原始 logits、0/1 标签 |
+| InfoNCE | `F.cross_entropy` | similarity / temperature、`torch.arange(batch_size)` |
+| Next-Token CE | `F.cross_entropy` | shift 后的 logits 与 labels，`ignore_index=-100` |
+
+三条最容易踩的坑：
+
+- **`BCEWithLogitsLoss` 的输入是原始 logits，不要提前 sigmoid。** 先 sigmoid 再传进去等于做了两次 sigmoid，不报错，但模型学不好。
+- **`CrossEntropyLoss` 的输入是原始 logits，不要提前 softmax。** 它内部是 `log_softmax` + `nll_loss`；多做一次 softmax 会把 logits 压到 $[0,1]$，梯度变得很小。
+- **优先使用数值稳定的标准实现。** 自己写 `torch.log(torch.sigmoid(z))`，在 $z$ 很负时会算出 $\ln0=-\infty$；`BCEWithLogitsLoss` 和 `CrossEntropyLoss` 内部用 log-sum-exp 技巧避开了这个问题（原理见 [Softmax 与 Cross-Entropy](/notes/ml/classifiers/softmax-cross-entropy/) 的「为什么实现时先减最大值」）。除非有明确理由，用 `BCEWithLogitsLoss` 而不是 `BCELoss`。
+
+Focal Loss 没有内置的 `nn` 模块，二分类版本可以在稳定的 BCE 之上写出来（`torchvision.ops.sigmoid_focal_loss` 是同样的写法）：
+
+```python
+import torch
+import torch.nn.functional as F
+
+
+def focal_loss(logits, targets, gamma=2.0, alpha=0.25):
+    # logits, targets: (batch_size,)   targets are 0.0 or 1.0
+    ce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")
+
+    p = torch.sigmoid(logits)
+    p_t = p * targets + (1 - p) * (1 - targets)
+    alpha_t = alpha * targets + (1 - alpha) * (1 - targets)
+
+    loss = alpha_t * (1 - p_t) ** gamma * ce
+
+    return loss.mean()
+```
+
+## Key ideas to remember
+
+1. Loss function 定义「什么叫好」并给出梯度；optimizer 决定拿到梯度之后怎么走。比较 loss 时要看梯度，不能只看 loss 数值的大小。
+2. MSE 的梯度随误差线性增长：接近目标时自动减速，遇到 outlier 时被它主导。MAE 的梯度大小恒定：不怕 outlier，但到了目标附近不会减速。Huber 用 $\delta$ 把两者拼起来。
+3. 分类用 Cross-Entropy 的理由是梯度而不是数值：sigmoid / softmax 配 CE，对 logit 的梯度是干净的 $p-y$，模型自信地猜错时仍有足够的纠错信号。它同时是最大似然估计，也是在最小化与数据分布的 KL。
+4. Focal Loss、InfoNCE、Next-Token CE 都是 Cross-Entropy：分别改了样本权重、把 batch 内候选当类别、把 vocabulary 当类别并逐位置计算。
+5. Similarity 和 logit 都不是概率，过了 softmax 才是；PyTorch 的 `CrossEntropyLoss` 和 `BCEWithLogitsLoss` 要的是原始 logits。
+
+## Further reading
+
+- 参考视频：[Bilibili BV1Zmy6zBETk](https://www.bilibili.com/video/BV1Zmy6zBETk/)。这一页的学习主线来自这个视频；梯度分析、MLE 与 KL 的推导、双塔召回、SFT mask 和 PyTorch 实现是额外补充的。
+- Huber, P. J. (1964), [*Robust Estimation of a Location Parameter*](https://doi.org/10.1214/aoms/1177703732), Annals of Mathematical Statistics 35(1).（Huber Loss 的出处）
+- Lin, T.-Y., Goyal, P., Girshick, R., He, K. & Dollár, P. (2017), [*Focal Loss for Dense Object Detection*](https://arxiv.org/abs/1708.02002), ICCV.（Focal Loss 与 RetinaNet，$\gamma=2$、$\alpha=0.25$）
+- van den Oord, A., Li, Y. & Vinyals, O. (2018), [*Representation Learning with Contrastive Predictive Coding*](https://arxiv.org/abs/1807.03748).（InfoNCE 的出处）
+- Radford, A. et al. (2021), [*Learning Transferable Visual Models From Natural Language Supervision*](https://arxiv.org/abs/2103.00020), ICML.（CLIP，对称 contrastive loss 与可学习的 temperature）
