@@ -97,6 +97,7 @@ export const chapters: TreeChapter[] = [
     section: "Training",
     overview: "ml/training/overview",
     nodes: [
+      n("ml/training/loss-functions", "Loss Functions: From Regression to LLMs", "loss 是什么，为什么有这么多种？", "MSE 重罚大误差，MAE 和 Huber 不让 outlier 主导；分类换成 −ln p 的 Cross-Entropy，梯度是干净的 p − y；Focal、InfoNCE、Next-Token CE 都是它换了权重或换了「类别」。", "ready", "Loss Functions"),
       n("ml/training/gradient-descent-optimizers", "Gradient Descent 与 Optimizers", "loss 怎么降下去？", "沿负梯度走一步；SGD 用小批量换速度，Momentum 攒惯性，RMSProp 按维度调步长，Adam 两者都要。", "ready", "GD 与 Optimizers"),
       n("ml/training/bias-variance", "Bias 与 Variance", "训练 loss 降了，测试为什么没降？", "bias 是模型学不会，variance 是换一批数据答案就变；训练误差和测试误差的差距暴露的是后者。"),
       n("ml/training/regularization-l1-l2", "Regularization：L1 与 L2", "怎么治过拟合？", "在 loss 后面加惩罚项：L2 把权重整体压小，L1 把不重要的权重直接推到 0。", "ready", "L1 / L2 正则"),
@@ -269,6 +270,9 @@ export const edges: TreeEdge[] = [
   { from: "ml/classifiers/softmax-cross-entropy", to: "ml/representations/word2vec", why: "Word2Vec 的输出层就是一个 softmax" },
   { from: "ml/classifiers/softmax-cross-entropy", to: "ml/llm-engineering/hallucination", why: "temperature 改的是 softmax 前的分数" },
   { from: "ml/classifiers/softmax-cross-entropy", to: "ml/multimodal/clip-contrastive-learning", why: "contrastive loss 是双向的 cross-entropy" },
+  { from: "ml/training/loss-functions", to: "ml/multimodal/clip-contrastive-learning", why: "CLIP 的 loss 就是按行、按列各算一次的 InfoNCE" },
+  { from: "ml/training/loss-functions", to: "ml/recsys/two-tower-architecture", why: "双塔召回的 listwise 目标就是 InfoNCE" },
+  { from: "ml/training/loss-functions", to: "ml/post-training/sft", why: "SFT 的 loss 是带 −100 mask 的 next-token cross-entropy" },
   { from: "ml/training/gradient-descent-optimizers", to: "ml/classifiers/logistic-regression", why: "LR 的 w 是用 gradient descent 学出来的" },
   { from: "ml/training/gradient-descent-optimizers", to: "ml/trees/gbdt", why: "残差就是平方损失的负梯度" },
   { from: "ml/training/bias-variance", to: "ml/trees/ensembles", why: "bagging 降 variance，boosting 降 bias" },

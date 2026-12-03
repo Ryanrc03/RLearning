@@ -519,7 +519,7 @@ export const noteEntries: NoteEntry[] = [
     slug: "ml/training/overview",
     title: "Training Overview",
     description:
-      "这一章回答「loss 怎么降下去」：先沿梯度走，再分清没学会和学过头，最后用正则管住参数。三页的问题链和阅读顺序。",
+      "这一章回答「loss 怎么降下去」：先弄清 loss 是什么，再沿梯度走，分清没学会和学过头，最后用正则管住参数。四页的问题链和阅读顺序。",
     categoryId: "ml",
     category: "ML & LLM",
     section: "Training",
@@ -528,6 +528,21 @@ export const noteEntries: NoteEntry[] = [
     status: "seed",
     readingMinutes: 3,
     tags: ["overview", "ml-fundamentals", "training"],
+  },
+  {
+    slug: "ml/training/loss-functions",
+    title: "Loss Functions: From Regression to LLMs",
+    description:
+      "从 MSE、MAE、Huber 到 Cross-Entropy，再到 Focal Loss、InfoNCE 和 LLM 的 next-token loss：每个 loss 补上前一个的什么问题，梯度长什么样。15 张可交互的图，全部按公式实时计算。",
+    categoryId: "ml",
+    category: "ML & LLM",
+    section: "Training",
+    created: "2026-12-02",
+    updated: "2026-12-02",
+    status: "growing",
+    readingMinutes: 30,
+    tags: ["ml-fundamentals", "training", "loss", "cross-entropy", "InfoNCE", "interactive"],
+    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 1 },
   },
   {
     slug: "ml/training/gradient-descent-optimizers",
@@ -542,7 +557,7 @@ export const noteEntries: NoteEntry[] = [
     status: "seed",
     readingMinutes: 7,
     tags: ["ml-fundamentals", "training", "interactive"],
-    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 1 },
+    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 2 },
   },
   {
     slug: "ml/training/bias-variance",
@@ -557,7 +572,7 @@ export const noteEntries: NoteEntry[] = [
     status: "seed",
     readingMinutes: 6,
     tags: ["ml-fundamentals", "training", "interactive"],
-    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 2 },
+    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 3 },
   },
   {
     slug: "ml/training/regularization-l1-l2",
@@ -572,7 +587,7 @@ export const noteEntries: NoteEntry[] = [
     status: "seed",
     readingMinutes: 6,
     tags: ["ml-fundamentals", "training", "interactive"],
-    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 3 },
+    series: { id: "ml-training", title: "Training：loss 怎么降下去", order: 4 },
   },
   {
     slug: "ml/trees/overview",
